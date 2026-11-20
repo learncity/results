@@ -532,8 +532,12 @@ function loadSetup() {
 function renderSetup() {
   const s = state.setup;
   const staffOpts = s.staff.map(function (u) { return [u.email, u.name + ' — ' + u.role]; });
-  const preClasses = s.classes.filter(function (c) { return /^Pre-?Nursery/i.test(c.className); }).map(function (c) { return [c.className, c.displayName || c.className]; });
-  let html = '<div class="card"><h2>Term dates (' + esc(s.session) + ')</h2><div class="tableWrap"><table class="dataTable"><thead><tr><th>Term</th><th>Term ends</th><th>Next term begins</th><th></th></tr></thead><tbody>' +
+  let html = '';
+  if (s.sync && s.sync.kept && s.sync.kept.length) {
+    html += '<div class="card"><p class="error">These old Pre-Nursery classes have results saved this session, so they were kept: ' + esc(s.sync.kept.join(', ')) +
+      '. Their pupils now come from the Pre-Nursery arms in Spark Points. Ask the Head of IT before removing them from the CLASSES tab.</p></div>';
+  }
+  html += '<div class="card"><h2>Term dates (' + esc(s.session) + ')</h2><div class="tableWrap"><table class="dataTable"><thead><tr><th>Term</th><th>Term ends</th><th>Next term begins</th><th></th></tr></thead><tbody>' +
     s.termDates.map(function (t) {
       return '<tr data-term="' + esc(t.term) + '"><td>' + esc(t.term) + '</td><td><input type="date" class="tdEnd" value="' + esc(t.termEnd) + '"></td><td><input type="date" class="tdNext" value="' + esc(t.nextTermBegins) + '"></td>' +
         '<td><button type="button" class="smallBtn" data-act="saveTermDates">Save</button><p class="formMsg"></p></td></tr>';
@@ -556,21 +560,11 @@ function renderSetup() {
         '<td><button type="button" class="smallBtn" data-act="saveClassSetup">Save</button><p class="formMsg"></p></td></tr>';
     }).join('') + '</tbody></table></div></div>';
 
-  const scoredClasses = s.classes.filter(function (c) { return !/^Pre-?Nursery/i.test(c.className); }).map(function (c) { return [c.className, c.displayName && c.displayName !== c.className ? c.displayName + ' (' + c.className + ')' : c.className]; });
+  const scoredClasses = s.classes.filter(function (c) { return !/^(Pre[-\s]?Nursery|Explorers?)/i.test(c.className); }).map(function (c) { return [c.className, c.displayName && c.displayName !== c.className ? c.displayName + ' (' + c.className + ')' : c.className]; });
   html += '<div class="card"><h2>Subject teachers</h2><p class="muted">Who enters each subject\'s scores in a class. Leave a subject on \u201cClass teacher\u201d if the class teacher enters it. ' +
     'Subject teachers see only their own subjects; the class teacher can still correct any subject and submits the class. A subject teacher needs a Spark Points account.</p>' +
     '<label>Class</label><select id="stClass">' + options(scoredClasses, state.stClass || '', 'Choose a class...') + '</select><div id="stTable"></div></div>';
 
-  html += '<div class="card"><h2>Pre-Nursery pupils</h2><p class="muted">Pre-Nursery is not in Spark Points, so its pupils are listed here. Every other class comes from Spark Points STUDENTS.</p>' +
-    '<div class="tableWrap"><table class="dataTable"><thead><tr><th>Admission no.</th><th>Name</th><th>Class</th><th>Parent email</th><th>Active</th></tr></thead><tbody>' +
-    (s.preNursery.length ? s.preNursery.map(function (p) {
-      return '<tr><td>' + esc(p.id) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.className) + '</td><td>' + esc(p.parentEmail) + '</td><td>' + (p.active ? 'Yes' : 'No') + '</td></tr>';
-    }).join('') : '<tr><td colspan="5" class="muted">None yet.</td></tr>') + '</tbody></table></div>' +
-    '<div class="subForm" id="pnForm"><h3>Add or update a pupil</h3><div class="row2"><div><label>Admission no.</label><input name="studentId" placeholder="LCMS/26/0123"></div>' +
-    '<div><label>Full name</label><input name="name"></div><div><label>Gender</label><select name="gender">' + options(['Male', 'Female'], '', 'Choose...') + '</select></div>' +
-    '<div><label>Class</label><select name="className">' + options(preClasses, '', 'Choose...') + '</select></div>' +
-    '<div><label>Parent/guardian email</label><input name="parentEmail" type="email"></div><div><label>Active</label><select name="active">' + options([['yes', 'Yes'], ['no', 'No (left)']], 'yes') + '</select></div></div>' +
-    '<button type="button" data-act="savePreNursery">Save pupil</button><p class="formMsg"></p></div></div>';
   $('setupContent').innerHTML = html;
   if (state.stClass) loadSubjectTeachers(state.stClass);
 }
@@ -599,7 +593,7 @@ function setupCall(action, extra, btn, ok) {
     btn.disabled = false;
     if (!r || !r.success) { msg(m, (r && r.error) || 'Could not save.'); return; }
     msg(m, ok || 'Saved.', true);
-    if (action === 'savePreNurseryStudent' || action === 'saveClassSetup') setTimeout(loadSetup, 600);
+    if (action === 'saveClassSetup') setTimeout(loadSetup, 600);
   }).catch(function () { btn.disabled = false; msg(m, 'Could not reach the server.'); });
 }
 
@@ -656,12 +650,6 @@ function handleAct(act, el, e) {
     });
     setupCall('saveSubjectTeachers', { className: state.stClass, assignments: assignments }, el, 'Saved.');
     return;
-  }
-  if (act === 'savePreNursery') {
-    const f = $('pnForm');
-    const v = function (n) { return f.querySelector('[name="' + n + '"]').value.trim(); };
-    setupCall('savePreNurseryStudent', { studentId: v('studentId').toUpperCase(), name: v('name'), gender: v('gender'), className: v('className'),
-      parentEmail: v('parentEmail'), active: v('active') !== 'no' }, el, 'Pupil saved.');
   }
 }
 

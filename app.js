@@ -193,7 +193,7 @@ function subTabsFor() {
   if (state.cls.permissions.subjectOnly) return [['scores', 'Scores']];
   if (t.scored) tabs.push(['scores', 'Scores']);
   if (t.ratings) tabs.push(['ratings', 'Skills & ratings']);
-  if (t.progress && t.progress.length) tabs.push(['progress', 'Progress']);
+  if (t.progress && t.progress.length) tabs.push(['progress', t.progressTab || 'Progress']);
   tabs.push(['details', 'Pupil details']);
   tabs.push(['comments', 'Comments']);
   tabs.push(['review', 'Preview & submit']);

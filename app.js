@@ -143,7 +143,7 @@ function loadClassList() {
       '<div class="tableWrap"><table class="dataTable"><thead><tr><th>Class</th><th>Report</th><th>Class teacher</th><th>Status</th><th>Your role</th></tr></thead><tbody>' +
       rows.map(function (c) {
         return '<tr class="clickable" data-act="openClass" data-class="' + esc(c.className) + '"><td><strong>' + esc(c.displayName) + '</strong>' +
-          (c.displayName !== c.className ? '<br><span class="muted">' + esc(c.className) + '</span>' : '') + '</td><td>' + esc(c.template) + '</td><td>' + esc(c.teacher) + '</td><td>' + chip(c.status) + (c.held ? '<br><span class="muted">' + c.held + ' held back</span>' : '') +
+          (c.displayName !== c.className ? '<br><span class="muted">' + esc(c.className) + '</span>' : '') + '</td><td>' + esc(c.template) + '</td><td>' + esc(c.teacher) + '</td><td>' + chip(c.status) + (c.held ? '<br><span class="muted">' + c.held + ' held back</span>' : '') + (c.incomplete ? '<br><span class="muted">' + c.incomplete + ' incomplete</span>' : '') +
           '</td><td>' + [c.isTeacher ? 'Class teacher' : '', c.isApprover ? 'Approver' : '',
             c.mySubjects && c.mySubjects.length ? 'Subject teacher: ' + esc(c.mySubjects.join(', ')) : ''].filter(Boolean).join('<br>') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
@@ -447,6 +447,8 @@ function renderReview() {
     '<div class="itemActions"><button type="button" class="smallBtn" data-act="sendAll">Tick all</button><button type="button" class="smallBtn" data-act="sendNone">Untick all</button><span class="muted" id="sendCount"></span></div>' +
     '<div class="sendGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 16px;margin:6px 0">' + c.students.map(function (s) {
       if (s.noReport) return '<label class="check muted"><input type="checkbox" disabled> ' + esc(s.name) + ' (nothing entered: no report)</label>';
+      if (s.incomplete) return '<label class="check muted" title="' + esc(s.issues.join('; ')) + '"><input type="checkbox" disabled> ' + esc(s.name) + ' (incomplete: not sent)</label>';
+      if (s.sentAt && s.hasParentEmail) return '<label class="check"><input type="checkbox" class="sendPupil sentBefore" value="' + esc(s.id) + '"> ' + esc(s.name) + ' <span class="muted">(sent ' + esc(s.sentAt.slice(0, 10)) + ')</span></label>';
       return s.hasParentEmail ? '<label class="check"><input type="checkbox" class="sendPupil" value="' + esc(s.id) + '" checked> ' + esc(s.name) + '</label>'
         : '<label class="check muted"><input type="checkbox" disabled> ' + esc(s.name) + ' (no parent email)</label>';
     }).join('') + '</div></div>' +
@@ -475,8 +477,9 @@ function updateSendCount() {
   const box = $('sendList'); if (!box) return;
   const on = document.querySelector('form[data-action="publishClass"] input[name="sendEmail"]');
   box.classList.toggle('hidden', !!on && !on.checked);
-  const all = box.querySelectorAll('.sendPupil'), ticked = box.querySelectorAll('.sendPupil:checked');
-  $('sendCount').textContent = ticked.length + ' to email, ' + (all.length - ticked.length) + ' held back';
+  const ticked = box.querySelectorAll('.sendPupil:checked').length, heldN = box.querySelectorAll('.sendPupil:not(.sentBefore):not(:checked)').length;
+  const sentN = box.querySelectorAll('.sendPupil.sentBefore:not(:checked)').length, incN = box.querySelectorAll('label[title]').length;
+  $('sendCount').textContent = ticked + ' to email, ' + heldN + ' held back' + (sentN ? ', ' + sentN + ' already sent' : '') + (incN ? ', ' + incN + ' incomplete' : '');
 }
 
 function actionForm(action, label, confirmText, fields) {
@@ -517,8 +520,9 @@ function runAction(form) {
   const btn = form.querySelector('button[type="submit"]');
   const ok = {
     submitClass: function (r) { return 'Submitted.' + (r.warnings && r.warnings.length ? ' Approver will see: ' + r.warnings.join(' ') : ''); },
-    returnClass: 'Returned to the class teacher.', approveClass: 'Approved and locked.', reopenClass: 'Reopened.',
-    publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + r.noEmail + ' without a parent email, ' + (r.noReport ? r.noReport + ' with nothing entered (no report), ' : '') + r.failed + ' failed.' +
+    returnClass: 'Returned to the class teacher.', reopenClass: 'Reopened.',
+    approveClass: function (r) { return 'Approved and locked.' + (r.incomplete && r.incomplete.length ? ' Not complete, so not published: ' + r.incomplete.join('; ') + '. Reopen the class later to finish them.' : ''); },
+    publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + (r.incomplete ? r.incomplete + ' incomplete (not sent), ' : '') + r.noEmail + ' without a parent email, ' + (r.noReport ? r.noReport + ' with nothing entered (no report), ' : '') + r.failed + ' failed.' +
       (r.failures && r.failures.length ? ' ' + r.failures.join('; ') : ''); }
   }[action];
   if (action === 'publishClass') msg(form.querySelector('.formMsg'), 'Publishing — this can take a minute for a full class...', true);
@@ -653,7 +657,7 @@ function handleAct(act, el, e) {
     return;
   }
   if (act === 'sendAll' || act === 'sendNone') {
-    document.querySelectorAll('#sendList .sendPupil').forEach(function (i) { i.checked = act === 'sendAll'; });
+    document.querySelectorAll('#sendList .sendPupil:not(.sentBefore)').forEach(function (i) { i.checked = act === 'sendAll'; });
     updateSendCount(); return;
   }
   if (act === 'sendHeld') {

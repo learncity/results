@@ -446,7 +446,7 @@ function renderReview() {
     '<div id="sendList" class="noDirty"><p class="muted" style="margin:6px 0">Untick any pupil whose report should be <strong>held back</strong>. Their PDF is still saved, and you can send it later.</p>' +
     '<div class="itemActions"><button type="button" class="smallBtn" data-act="sendAll">Tick all</button><button type="button" class="smallBtn" data-act="sendNone">Untick all</button><span class="muted" id="sendCount"></span></div>' +
     '<div class="sendGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 16px;margin:6px 0">' + c.students.map(function (s) {
-      if (s.noReport) return '<label class="check muted"><input type="checkbox" disabled> ' + esc(s.name) + ' (no scores: no report)</label>';
+      if (s.noReport) return '<label class="check muted"><input type="checkbox" disabled> ' + esc(s.name) + ' (nothing entered: no report)</label>';
       return s.hasParentEmail ? '<label class="check"><input type="checkbox" class="sendPupil" value="' + esc(s.id) + '" checked> ' + esc(s.name) + '</label>'
         : '<label class="check muted"><input type="checkbox" disabled> ' + esc(s.name) + ' (no parent email)</label>';
     }).join('') + '</div></div>' +
@@ -518,7 +518,7 @@ function runAction(form) {
   const ok = {
     submitClass: function (r) { return 'Submitted.' + (r.warnings && r.warnings.length ? ' Approver will see: ' + r.warnings.join(' ') : ''); },
     returnClass: 'Returned to the class teacher.', approveClass: 'Approved and locked.', reopenClass: 'Reopened.',
-    publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + r.noEmail + ' without a parent email, ' + (r.noReport ? r.noReport + ' with no scores (no report), ' : '') + r.failed + ' failed.' +
+    publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + r.noEmail + ' without a parent email, ' + (r.noReport ? r.noReport + ' with nothing entered (no report), ' : '') + r.failed + ' failed.' +
       (r.failures && r.failures.length ? ' ' + r.failures.join('; ') : ''); }
   }[action];
   if (action === 'publishClass') msg(form.querySelector('.formMsg'), 'Publishing — this can take a minute for a full class...', true);

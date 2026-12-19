@@ -143,7 +143,7 @@ function loadClassList() {
       '<div class="tableWrap"><table class="dataTable"><thead><tr><th>Class</th><th>Report</th><th>Class teacher</th><th>Status</th><th>Your role</th></tr></thead><tbody>' +
       rows.map(function (c) {
         return '<tr class="clickable" data-act="openClass" data-class="' + esc(c.className) + '"><td><strong>' + esc(c.displayName) + '</strong>' +
-          (c.displayName !== c.className ? '<br><span class="muted">' + esc(c.className) + '</span>' : '') + '</td><td>' + esc(c.template) + '</td><td>' + esc(c.teacher) + '</td><td>' + chip(c.status) +
+          (c.displayName !== c.className ? '<br><span class="muted">' + esc(c.className) + '</span>' : '') + '</td><td>' + esc(c.template) + '</td><td>' + esc(c.teacher) + '</td><td>' + chip(c.status) + (c.held ? '<br><span class="muted">' + c.held + ' held back</span>' : '') +
           '</td><td>' + [c.isTeacher ? 'Class teacher' : '', c.isApprover ? 'Approver' : '',
             c.mySubjects && c.mySubjects.length ? 'Subject teacher: ' + esc(c.mySubjects.join(', ')) : ''].filter(Boolean).join('<br>') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
@@ -441,8 +441,22 @@ function renderReview() {
   if (p.canSubmit) html += actionForm('submitClass', 'Submit for approval', 'Submit these results for approval? You will not be able to change them unless they are returned.', '');
   if (p.canReturn) html += actionForm('returnClass', 'Return to class teacher', 'Return these results to the class teacher?', '<label>What needs correcting</label><textarea name="note" rows="2"></textarea>');
   if (p.canApprove) html += actionForm('approveClass', 'Approve and lock', 'Approve and lock these results? Nobody can change them afterwards unless the Head of School or Head Teacher reopens them.', '');
-  if (p.canPublish) html += actionForm('publishClass', 'Publish report cards', 'Create the PDF report cards and send them now? This cannot be undone.',
-    '<label class="check"><input type="checkbox" name="sendEmail" checked> Email each report to the parent on file</label><p class="muted">PDFs are always saved to the school\'s Results folder in Google Drive.</p>');
+  if (p.canPublish) html += actionForm('publishClass', 'Publish report cards', 'Create the PDF report cards and email the ticked parents now? This cannot be undone.',
+    '<label class="check"><input type="checkbox" name="sendEmail" checked> Email each report to the parent on file</label>' +
+    '<div id="sendList" class="noDirty"><p class="muted" style="margin:6px 0">Untick any pupil whose report should be <strong>held back</strong>. Their PDF is still saved, and you can send it later.</p>' +
+    '<div class="itemActions"><button type="button" class="smallBtn" data-act="sendAll">Tick all</button><button type="button" class="smallBtn" data-act="sendNone">Untick all</button><span class="muted" id="sendCount"></span></div>' +
+    '<div class="sendGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 16px;margin:6px 0">' + c.students.map(function (s) {
+      return s.hasParentEmail ? '<label class="check"><input type="checkbox" class="sendPupil" value="' + esc(s.id) + '" checked> ' + esc(s.name) + '</label>'
+        : '<label class="check muted"><input type="checkbox" disabled> ' + esc(s.name) + ' (no parent email)</label>';
+    }).join('') + '</div></div>' +
+    '<p class="muted">PDFs are always saved to the school\'s Results folder in Google Drive.</p>');
+  const held = (c.heldBack || []).map(function (id) { return c.students.find(function (s) { return s.id === id; }) || { id: id, name: id }; });
+  if (p.canResend && held.length) {
+    html += '<div class="subForm noDirty" id="heldBox"><h3 style="margin-top:0">Held back (' + held.length + ')</h3>' +
+      '<p class="muted" style="margin:0 0 6px">These reports were saved but not emailed. Tick the ones to send now.</p><div class="sendGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 16px;margin:6px 0">' +
+      held.map(function (s) { return '<label class="check"><input type="checkbox" class="heldPupil" value="' + esc(s.id) + '" checked> ' + esc(s.name) + '</label>'; }).join('') +
+      '</div><button type="button" data-act="sendHeld">Send ticked held-back reports</button><p class="formMsg"></p></div>';
+  }
   if (p.canReopen) html += '<button type="button" class="smallBtn" data-act="toggle" data-target="reopenBox">Reopen</button><div id="reopenBox" class="hidden">' +
     actionForm('reopenClass', 'Reopen', 'Reopen these results for editing? The reason is logged.', '<label>Reason</label><input name="reason">') + '</div>';
 
@@ -451,7 +465,17 @@ function renderReview() {
     (p.canResend ? '<button type="button" class="smallBtn" data-act="resend">Resend this report to the parent</button>' : '') + '</div><p class="formMsg" id="previewMsg"></p>' +
     '<iframe id="previewFrame" class="previewFrame" title="Report card preview"></iframe></div>';
   $('subPanel').innerHTML = html;
+  updateSendCount();
   loadPreview();
+}
+
+/* Publish: who will be emailed and who is held back. */
+function updateSendCount() {
+  const box = $('sendList'); if (!box) return;
+  const on = document.querySelector('form[data-action="publishClass"] input[name="sendEmail"]');
+  box.classList.toggle('hidden', !!on && !on.checked);
+  const all = box.querySelectorAll('.sendPupil'), ticked = box.querySelectorAll('.sendPupil:checked');
+  $('sendCount').textContent = ticked.length + ' to email, ' + (all.length - ticked.length) + ' held back';
 }
 
 function actionForm(action, label, confirmText, fields) {
@@ -488,11 +512,12 @@ function runAction(form) {
   if (form.elements.note) extra.note = form.elements.note.value;
   if (form.elements.reason) extra.reason = form.elements.reason.value;
   if (form.elements.sendEmail) extra.sendEmail = form.elements.sendEmail.checked;
+  if (action === 'publishClass') extra.holdIds = Array.prototype.map.call(form.querySelectorAll('.sendPupil:not(:checked)'), function (i) { return i.value; });
   const btn = form.querySelector('button[type="submit"]');
   const ok = {
     submitClass: function (r) { return 'Submitted.' + (r.warnings && r.warnings.length ? ' Approver will see: ' + r.warnings.join(' ') : ''); },
     returnClass: 'Returned to the class teacher.', approveClass: 'Approved and locked.', reopenClass: 'Reopened.',
-    publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + r.noEmail + ' without a parent email, ' + r.failed + ' failed.' +
+    publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + r.noEmail + ' without a parent email, ' + r.failed + ' failed.' +
       (r.failures && r.failures.length ? ' ' + r.failures.join('; ') : ''); }
   }[action];
   if (action === 'publishClass') msg(form.querySelector('.formMsg'), 'Publishing — this can take a minute for a full class...', true);
@@ -621,7 +646,22 @@ function handleAct(act, el, e) {
   if (act === 'printClass') { printClass(); return; }
   if (act === 'resend') {
     const s = state.cls.students[state.studentIdx];
-    save('resendReport', { studentId: s.id }, el, function (r) { return 'Sent to ' + r.to + '.'; }, false);
+    save('resendReport', { studentId: s.id }, el, function (r) { return 'Sent to ' + r.to + '.'; }, false).then(function (r) {
+      if (r && r.wasHeld) reloadClass(true).then(function () { msg($('previewMsg'), 'Sent to ' + r.to + '. Taken off the held-back list.', true); });
+    });
+    return;
+  }
+  if (act === 'sendAll' || act === 'sendNone') {
+    document.querySelectorAll('#sendList .sendPupil').forEach(function (i) { i.checked = act === 'sendAll'; });
+    updateSendCount(); return;
+  }
+  if (act === 'sendHeld') {
+    const ids = Array.prototype.map.call(document.querySelectorAll('#heldBox .heldPupil:checked'), function (i) { return i.value; });
+    const m = el.parentNode.querySelector('.formMsg');
+    if (!ids.length) { msg(m, 'Tick at least one pupil.'); return; }
+    save('sendHeldReports', { studentIds: ids }, el, function (r) {
+      return r.sent + ' sent.' + (r.stillHeld ? ' ' + r.stillHeld + ' still held back.' : '') + (r.failures && r.failures.length ? ' Not sent: ' + r.failures.join('; ') : '');
+    });
     return;
   }
   if (act === 'confirmYes') { const f = el.closest('form'); closeConfirm(f); runAction(f); return; }
@@ -679,10 +719,11 @@ function wire() {
     showConfirm(f);
   });
   document.addEventListener('input', function (e) {
-    if (e.target.closest('#subPanel') && e.target.matches('input, textarea, select')) state.dirty = true;
+    if (e.target.closest('#subPanel') && !e.target.closest('.noDirty') && !e.target.matches('input[name=sendEmail]') && e.target.matches('input, textarea, select')) state.dirty = true;
     if (e.target.matches('.scoreGrid input')) recalcScoreRow(e.target.closest('tr'));
   });
   document.addEventListener('change', function (e) {
+    if (e.target.matches('.sendPupil, input[name=sendEmail]')) updateSendCount();
     if (e.target.closest('#subPanel') && e.target.matches('input[type=radio], select:not(#subjectSelect):not(#studentPick)')) state.dirty = true;
     if (e.target.id === 'subjectSelect') {
       if (!leaveGuard()) { e.target.value = state.cls.subject; return; }

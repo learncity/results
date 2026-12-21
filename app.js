@@ -373,11 +373,15 @@ function saveProgressNow(btn) {
 function renderDetails() {
   const c = state.cls, edit = c.permissions.canEdit, dis = edit ? '' : ' disabled';
   const unit = c.template.key === 'NUR' || c.template.key === 'PN1' || c.template.key === 'PN2' ? 'cm' : 'm';
-  let html = '<div class="card"><p class="muted">Date of birth is kept once and used every term for age. Height in ' + unit + ', weight in kg.</p>' +
+  const fromRecord = c.students.filter(function (s) { return s.dobFromRecord; }).length;
+  let html = '<div class="card"><p class="muted">Date of birth is kept once and used every term for age. Height in ' + unit + ', weight in kg.' +
+    (fromRecord ? ' Dates marked \u201cfrom pupil record\u201d come from the admission record in Spark Points and cannot be changed here; the PA or Bursar corrects them through Admissions. Enter a date only where it is missing.' : '') + '</p>' +
     '<div class="tableWrap"><table class="dataTable wideTable"><thead><tr><th>Student</th><th>Date of birth</th><th>Height (' + unit + ')</th><th>Weight (kg)</th></tr></thead><tbody>';
   c.students.forEach(function (s) {
     html += '<tr data-id="' + esc(s.id) + '"><td>' + esc(s.name) + '<br><span class="muted">' + esc(s.id) + '</span></td>' +
-      '<td><input type="date" class="dDob" max="' + today() + '" value="' + esc(s.dob) + '"' + dis + '></td>' +
+      (s.dobFromRecord
+        ? '<td>' + esc(longDob(s.dob)) + '<br><span class="muted">from pupil record</span></td>'
+        : '<td><input type="date" class="dDob" max="' + today() + '" value="' + esc(s.dob) + '"' + dis + '></td>') +
       '<td><input type="number" class="dH" step="0.01" min="0" value="' + esc(s.info.height === undefined ? '' : s.info.height) + '"' + dis + '></td>' +
       '<td><input type="number" class="dW" step="0.1" min="0" value="' + esc(s.info.weight === undefined ? '' : s.info.weight) + '"' + dis + '></td></tr>';
   });
@@ -385,15 +389,21 @@ function renderDetails() {
   $('subPanel').innerHTML = html;
 }
 
+function longDob(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? (+m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[2] - 1] + ' ' + m[1] : iso;
+}
+
 function saveDetailsNow(btn) {
   const dobs = [], rows = [];
   document.querySelectorAll('#subPanel tr[data-id]').forEach(function (tr) {
     const id = tr.getAttribute('data-id');
-    dobs.push({ studentId: id, dob: tr.querySelector('.dDob').value });
+    const dob = tr.querySelector('.dDob'); // absent when the date comes from the pupil record
+    if (dob) dobs.push({ studentId: id, dob: dob.value });
     rows.push({ studentId: id, height: tr.querySelector('.dH').value, weight: tr.querySelector('.dW').value });
   });
   save('saveDob', { rows: dobs }, btn, 'Saving...', false).then(function (r) {
-    if (r) save('saveStudentTerm', { rows: rows }, btn, 'Details saved.');
+    if (r) save('saveStudentTerm', { rows: rows }, btn, 'Details saved.' + (r.note ? ' ' + r.note : ''));
   });
 }
 
@@ -523,6 +533,7 @@ function runAction(form) {
     returnClass: 'Returned to the class teacher.', reopenClass: 'Reopened.',
     approveClass: function (r) { return 'Approved and locked.' + (r.incomplete && r.incomplete.length ? ' Not complete, so not published: ' + r.incomplete.join('; ') + '. Reopen the class later to finish them.' : ''); },
     publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + (r.incomplete ? r.incomplete + ' incomplete (not sent), ' : '') + r.noEmail + ' without a parent email, ' + (r.noReport ? r.noReport + ' with nothing entered (no report), ' : '') + r.failed + ' failed.' +
+      (r.invoices ? ' ' + r.invoices + ' with next term\u2019s fee invoice.' : '') + (r.invoiceError ? ' Invoices: ' + r.invoiceError : '') +
       (r.failures && r.failures.length ? ' ' + r.failures.join('; ') : ''); }
   }[action];
   if (action === 'publishClass') msg(form.querySelector('.formMsg'), 'Publishing — this can take a minute for a full class...', true);
@@ -665,7 +676,7 @@ function handleAct(act, el, e) {
     const m = el.parentNode.querySelector('.formMsg');
     if (!ids.length) { msg(m, 'Tick at least one pupil.'); return; }
     save('sendHeldReports', { studentIds: ids }, el, function (r) {
-      return r.sent + ' sent.' + (r.stillHeld ? ' ' + r.stillHeld + ' still held back.' : '') + (r.failures && r.failures.length ? ' Not sent: ' + r.failures.join('; ') : '');
+      return r.sent + ' sent' + (r.invoices ? ', ' + r.invoices + ' with fee invoice' : '') + '.' + (r.stillHeld ? ' ' + r.stillHeld + ' still held back.' : '') + (r.failures && r.failures.length ? ' Not sent: ' + r.failures.join('; ') : '');
     });
     return;
   }

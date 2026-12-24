@@ -473,6 +473,7 @@ function renderReview() {
     actionForm('reopenClass', 'Reopen', 'Reopen these results for editing? The reason is logged.', '<label>Reason</label><input name="reason">') + '</div>';
 
   html += '</div><div class="card"><h3>Preview</h3>' + studentPicker() + '<div class="itemActions">' +
+    '<button type="button" class="smallBtn" data-act="printOne">Print / save this report</button>' +
     '<button type="button" class="smallBtn" data-act="printClass">Print the whole class</button>' +
     (p.canResend ? '<button type="button" class="smallBtn" data-act="resend">Resend this report to the parent</button>' : '') + '</div><p class="formMsg" id="previewMsg"></p>' +
     '<iframe id="previewFrame" class="previewFrame" title="Report card preview"></iframe></div>';
@@ -504,15 +505,20 @@ function loadPreview() {
   }).catch(function () { msg($('previewMsg'), 'Could not reach the server.'); });
 }
 
-function printClass() {
+/* Prints the whole class, or one pupil (one = a student). The window title
+   becomes the file name when "Save as PDF" is chosen. */
+function printClass(one) {
   // Open the window inside the click so popup blockers allow it, then fill it.
   const w = window.open('', '_blank');
   if (!w) { msg($('previewMsg'), 'Your browser blocked the print window. Allow pop-ups for this site and try again.'); return; }
-  w.document.write('<p style="font-family:Arial">Preparing report cards...</p>');
-  call('renderReports', { className: state.cls.className }).then(function (r) {
+  w.document.write('<p style="font-family:Arial">Preparing ' + (one ? 'the report card' : 'report cards') + '...</p>');
+  const title = one ? one.name + ' - ' + state.cls.term + ' ' + String(state.cls.session).replace(/\//g, '-') : state.cls.className + ' reports';
+  const req = { className: state.cls.className };
+  if (one) req.studentIds = [one.id];
+  call('renderReports', req).then(function (r) {
     if (!r || !r.success) { w.document.body.innerHTML = '<p>' + esc((r && r.error) || 'Could not build the reports.') + '</p>'; return; }
     w.document.open();
-    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(state.cls.className) + ' reports</title><style>' + r.css +
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + r.css +
       '@media screen{body{background:#ddd}.pg{background:#fff;margin:10px auto;width:210mm;padding:8mm 0}}.pg{page-break-after:always}</style></head><body>' +
       r.pages.map(function (p) { return '<div class="pg">' + p.html + '</div>'; }).join('') + '<script>setTimeout(function(){window.print()},400)<\/script></body></html>');
     w.document.close();
@@ -658,6 +664,7 @@ function handleAct(act, el, e) {
     return;
   }
   if (act === 'printClass') { printClass(); return; }
+  if (act === 'printOne') { printClass(state.cls.students[state.studentIdx]); return; }
   if (act === 'resend') {
     const s = state.cls.students[state.studentIdx];
     save('resendReport', { studentId: s.id }, el, function (r) { return 'Sent to ' + r.to + '.'; }, false).then(function (r) {
@@ -747,7 +754,7 @@ function wire() {
     showConfirm(f);
   });
   document.addEventListener('input', function (e) {
-    if (e.target.closest('#subPanel') && !e.target.closest('.noDirty') && !e.target.matches('input[name=sendEmail]') && e.target.matches('input, textarea, select')) state.dirty = true;
+    if (e.target.closest('#subPanel') && !e.target.closest('.noDirty') && !e.target.matches('input[name=sendEmail], #studentPick, #subjectSelect') && e.target.matches('input, textarea, select')) state.dirty = true;
     if (e.target.matches('.scoreGrid input')) recalcScoreRow(e.target.closest('tr'));
   });
   document.addEventListener('change', function (e) {

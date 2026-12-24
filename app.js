@@ -373,15 +373,11 @@ function saveProgressNow(btn) {
 function renderDetails() {
   const c = state.cls, edit = c.permissions.canEdit, dis = edit ? '' : ' disabled';
   const unit = c.template.key === 'NUR' || c.template.key === 'PN1' || c.template.key === 'PN2' ? 'cm' : 'm';
-  const fromRecord = c.students.filter(function (s) { return s.dobFromRecord; }).length;
-  let html = '<div class="card"><p class="muted">Date of birth is kept once and used every term for age. Height in ' + unit + ', weight in kg.' +
-    (fromRecord ? ' Dates marked \u201cfrom pupil record\u201d come from the admission record in Spark Points and cannot be changed here; the PA or Bursar corrects them through Admissions. Enter a date only where it is missing.' : '') + '</p>' +
+  let html = '<div class="card"><p class="muted">Date of birth is kept once and used every term for age. Height in ' + unit + ', weight in kg.</p>' +
     '<div class="tableWrap"><table class="dataTable wideTable"><thead><tr><th>Student</th><th>Date of birth</th><th>Height (' + unit + ')</th><th>Weight (kg)</th></tr></thead><tbody>';
   c.students.forEach(function (s) {
     html += '<tr data-id="' + esc(s.id) + '"><td>' + esc(s.name) + '<br><span class="muted">' + esc(s.id) + '</span></td>' +
-      (s.dobFromRecord
-        ? '<td>' + esc(longDob(s.dob)) + '<br><span class="muted">from pupil record</span></td>'
-        : '<td><input type="date" class="dDob" max="' + today() + '" value="' + esc(s.dob) + '"' + dis + '></td>') +
+      '<td><input type="date" class="dDob" max="' + today() + '" value="' + esc(s.dob) + '"' + dis + '></td>' +
       '<td><input type="number" class="dH" step="0.01" min="0" value="' + esc(s.info.height === undefined ? '' : s.info.height) + '"' + dis + '></td>' +
       '<td><input type="number" class="dW" step="0.1" min="0" value="' + esc(s.info.weight === undefined ? '' : s.info.weight) + '"' + dis + '></td></tr>';
   });
@@ -389,21 +385,15 @@ function renderDetails() {
   $('subPanel').innerHTML = html;
 }
 
-function longDob(iso) {
-  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? (+m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[2] - 1] + ' ' + m[1] : iso;
-}
-
 function saveDetailsNow(btn) {
   const dobs = [], rows = [];
   document.querySelectorAll('#subPanel tr[data-id]').forEach(function (tr) {
     const id = tr.getAttribute('data-id');
-    const dob = tr.querySelector('.dDob'); // absent when the date comes from the pupil record
-    if (dob) dobs.push({ studentId: id, dob: dob.value });
+    dobs.push({ studentId: id, dob: tr.querySelector('.dDob').value });
     rows.push({ studentId: id, height: tr.querySelector('.dH').value, weight: tr.querySelector('.dW').value });
   });
   save('saveDob', { rows: dobs }, btn, 'Saving...', false).then(function (r) {
-    if (r) save('saveStudentTerm', { rows: rows }, btn, 'Details saved.' + (r.note ? ' ' + r.note : ''));
+    if (r) save('saveStudentTerm', { rows: rows }, btn, 'Details saved.');
   });
 }
 
@@ -470,6 +460,15 @@ function renderReview() {
       held.map(function (s) { return '<label class="check"><input type="checkbox" class="heldPupil" value="' + esc(s.id) + '" checked> ' + esc(s.name) + '</label>'; }).join('') +
       '</div><button type="button" data-act="sendHeld">Send ticked held-back reports</button><p class="formMsg"></p></div>';
   }
+  const wasSent = c.students.filter(function (s) { return s.sentAt && !s.incomplete && !s.noReport; });
+  if (p.canResend && wasSent.length) {
+    html += '<div class="subForm noDirty" id="resendBox"><h3 style="margin-top:0">Resend to selected parents</h3>' +
+      '<p class="muted" style="margin:0 0 6px">Tick the pupils whose report should be emailed again. Each report is rebuilt from the current entries.</p>' +
+      '<div class="itemActions"><button type="button" class="smallBtn" data-act="resendAll">Tick all</button><button type="button" class="smallBtn" data-act="resendNone">Untick all</button></div>' +
+      '<div class="sendGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 16px;margin:6px 0">' +
+      wasSent.map(function (s) { return '<label class="check"><input type="checkbox" class="resendPupil" value="' + esc(s.id) + '"> ' + esc(s.name) + ' <span class="muted">(sent ' + esc(s.sentAt.slice(0, 10)) + ')</span></label>'; }).join('') +
+      '</div><button type="button" data-act="resendTicked">Resend ticked reports</button><p class="formMsg"></p></div>';
+  }
   if (p.canReopen) html += '<button type="button" class="smallBtn" data-act="toggle" data-target="reopenBox">Reopen</button><div id="reopenBox" class="hidden">' +
     actionForm('reopenClass', 'Reopen', 'Reopen these results for editing? The reason is logged.', '<label>Reason</label><input name="reason">') + '</div>';
 
@@ -533,7 +532,6 @@ function runAction(form) {
     returnClass: 'Returned to the class teacher.', reopenClass: 'Reopened.',
     approveClass: function (r) { return 'Approved and locked.' + (r.incomplete && r.incomplete.length ? ' Not complete, so not published: ' + r.incomplete.join('; ') + '. Reopen the class later to finish them.' : ''); },
     publishClass: function (r) { return 'Published: ' + r.saved + ' PDFs saved, ' + r.sent + ' emailed, ' + (r.held || 0) + ' held back, ' + (r.incomplete ? r.incomplete + ' incomplete (not sent), ' : '') + r.noEmail + ' without a parent email, ' + (r.noReport ? r.noReport + ' with nothing entered (no report), ' : '') + r.failed + ' failed.' +
-      (r.invoices ? ' ' + r.invoices + ' with next term\u2019s fee invoice.' : '') + (r.invoiceError ? ' Invoices: ' + r.invoiceError : '') +
       (r.failures && r.failures.length ? ' ' + r.failures.join('; ') : ''); }
   }[action];
   if (action === 'publishClass') msg(form.querySelector('.formMsg'), 'Publishing — this can take a minute for a full class...', true);
@@ -671,12 +669,26 @@ function handleAct(act, el, e) {
     document.querySelectorAll('#sendList .sendPupil:not(.sentBefore)').forEach(function (i) { i.checked = act === 'sendAll'; });
     updateSendCount(); return;
   }
+  if (act === 'resendAll' || act === 'resendNone') {
+    document.querySelectorAll('#resendBox .resendPupil').forEach(function (i) { i.checked = act === 'resendAll'; });
+    return;
+  }
+  if (act === 'resendTicked') {
+    const ids = Array.prototype.map.call(document.querySelectorAll('#resendBox .resendPupil:checked'), function (i) { return i.value; });
+    const m = el.parentNode.querySelector('.formMsg');
+    if (!ids.length) { msg(m, 'Tick at least one pupil.'); return; }
+    if (!window.confirm('Email ' + ids.length + ' report' + (ids.length === 1 ? '' : 's') + ' again to the parent' + (ids.length === 1 ? '' : 's') + '?')) return;
+    save('resendReports', { studentIds: ids }, el, function (r) {
+      return r.sent + ' resent.' + (r.failures && r.failures.length ? ' Not sent: ' + r.failures.join('; ') : '');
+    });
+    return;
+  }
   if (act === 'sendHeld') {
     const ids = Array.prototype.map.call(document.querySelectorAll('#heldBox .heldPupil:checked'), function (i) { return i.value; });
     const m = el.parentNode.querySelector('.formMsg');
     if (!ids.length) { msg(m, 'Tick at least one pupil.'); return; }
     save('sendHeldReports', { studentIds: ids }, el, function (r) {
-      return r.sent + ' sent' + (r.invoices ? ', ' + r.invoices + ' with fee invoice' : '') + '.' + (r.stillHeld ? ' ' + r.stillHeld + ' still held back.' : '') + (r.failures && r.failures.length ? ' Not sent: ' + r.failures.join('; ') : '');
+      return r.sent + ' sent.' + (r.stillHeld ? ' ' + r.stillHeld + ' still held back.' : '') + (r.failures && r.failures.length ? ' Not sent: ' + r.failures.join('; ') : '');
     });
     return;
   }
